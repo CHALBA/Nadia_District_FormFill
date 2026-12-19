@@ -3,15 +3,37 @@
 
 global isBusy := false
 global STATUS_URL := "https://raw.githubusercontent.com/CHALBA/Nadia_District_FormFill/main/status.json"
-global STATUS_CACHE_TTL_MS := 5000 ; ৫ সেকেন্ড ক্যাশ (প্রতি হটকিতে অতিরিক্ত রিকোয়েস্ট কমাতে)
+global STATUS_CACHE_TTL_MS := 5000 ; ৫ সেকেন্ড ক্যাশ (প্রতি হটকিতে অতিরিক্ত রিকোয়েস্ট কমাতে)
 global lastStatusCheckTick := 0
 global lastStatusAllowed := false
+
+global remoteStatusInfo := Map(
+    "title", "ACCESS REVOKED — ADMINISTRATIVE LOCKDOWN",
+    "status", "SUSPENDED / DISABLED",
+    "reason", "Remote access for this automation utility has been temporarily revoked by central administration.",
+    "admin", "ABHIMUNYA DAS",
+    "role", "System Administrator & Lead Automation Architect",
+    "directive", "All automated form-filling hotkeys (Home, Numpad 8) are strictly blocked until official re-authorization.",
+    "action", "Contact Administrator ABHIMUNYA DAS directly with your District/Team ID to request reactivation or clearance."
+)
 
 ; ==============================================================================
 ; অনলাইন স্ট্যাটাস চেকার (true = সবার জন্য চালু, false = সবার জন্য বন্ধ)
 ; ==============================================================================
+ParseJsonStringField(body, key, fallback) {
+    pattern := 'i)"' . key . '"\s*:\s*"((?:\\.|[^"\\])*)"'
+    if RegExMatch(body, pattern, &m) {
+        val := m[1]
+        val := StrReplace(val, '\"', '"')
+        val := StrReplace(val, "\\", "\")
+        val := StrReplace(val, "\n", "`n")
+        return val
+    }
+    return fallback
+}
+
 IsRemoteEnabled() {
-    global STATUS_URL, STATUS_CACHE_TTL_MS, lastStatusCheckTick, lastStatusAllowed
+    global STATUS_URL, STATUS_CACHE_TTL_MS, lastStatusCheckTick, lastStatusAllowed, remoteStatusInfo
 
     now := A_TickCount
     if (lastStatusCheckTick != 0 && (now - lastStatusCheckTick) < STATUS_CACHE_TTL_MS)
@@ -28,6 +50,15 @@ IsRemoteEnabled() {
         if (whr.Status = 200) {
             body := whr.ResponseText
             allowed := RegExMatch(body, 'i)"enabled"\s*:\s*true') ? true : false
+            if !allowed {
+                remoteStatusInfo["title"] := ParseJsonStringField(body, "title", "ACCESS REVOKED — ADMINISTRATIVE LOCKDOWN")
+                remoteStatusInfo["status"] := ParseJsonStringField(body, "status", "SUSPENDED / DISABLED")
+                remoteStatusInfo["reason"] := ParseJsonStringField(body, "message", "Remote access for this automation utility has been temporarily revoked by central administration.")
+                remoteStatusInfo["admin"] := StrUpper(ParseJsonStringField(body, "admin", "ABHIMUNYA DAS"))
+                remoteStatusInfo["role"] := ParseJsonStringField(body, "role", "System Administrator & Lead Automation Architect")
+                remoteStatusInfo["directive"] := ParseJsonStringField(body, "directive", "All automated form-filling hotkeys (Home, Numpad 8) are strictly blocked until official re-authorization.")
+                remoteStatusInfo["action"] := ParseJsonStringField(body, "contact", "Contact Administrator ABHIMUNYA DAS directly with your District/Team ID to request reactivation or clearance.")
+            }
         }
     } catch {
         allowed := false
@@ -39,9 +70,25 @@ IsRemoteEnabled() {
 }
 
 EnsureServiceActive() {
+    global remoteStatusInfo
     if !IsRemoteEnabled() {
         PlayResetSound()
-        MsgBox "এই টুলটি বর্তমানে অ্যাডমিন কর্তৃক বন্ধ (OFF) করা আছে।", "Nadia District FormFill", "Icon!"
+        border := "============================================================"
+        alertText := border . "`n"
+            . "        [!] NADIA DISTRICT FORMFILL — ACCESS DENIED [!]`n"
+            . border . "`n`n"
+            . "ACCOUNT / TOOL STATUS : " . remoteStatusInfo["status"] . "`n"
+            . "AUTHORIZING ADMIN     : >>>  " . remoteStatusInfo["admin"] . "  <<<`n"
+            . "AUTHORITY / ROLE      : " . remoteStatusInfo["role"] . "`n"
+            . "JURISDICTION          : Nadia District Field Operations`n`n"
+            . "NOTICE:`n"
+            . remoteStatusInfo["reason"] . "`n`n"
+            . "ENFORCEMENT:`n"
+            . remoteStatusInfo["directive"] . "`n`n"
+            . "REQUIRED ACTION:`n"
+            . remoteStatusInfo["action"] . "`n`n"
+            . border
+        MsgBox alertText, remoteStatusInfo["title"], "Iconx"
         return false
     }
     return true
@@ -262,7 +309,7 @@ F9::
 {
     global isBusy, lastStatusCheckTick
     isBusy := false
-    lastStatusCheckTick := 0 ; রিসেটের সময় স্ট্যাটাস ক্যাশও ক্লিয়ার হবে
+    lastStatusCheckTick := 0 ; রিসেটের সময় স্ট্যাটাস ক্যাশও ক্লিয়ার হবে
     A_Clipboard := ""
     PlayResetSound()
     Sleep 150
