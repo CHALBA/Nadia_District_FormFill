@@ -1,7 +1,51 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 #SingleInstance Force
 
 global isBusy := false
+global STATUS_URL := "https://raw.githubusercontent.com/CHALBA/Nadia_District_FormFill/main/status.json"
+global STATUS_CACHE_TTL_MS := 5000 ; ৫ সেকেন্ড ক্যাশ (প্রতি হটকিতে অতিরিক্ত রিকোয়েস্ট কমাতে)
+global lastStatusCheckTick := 0
+global lastStatusAllowed := false
+
+; ==============================================================================
+; অনলাইন স্ট্যাটাস চেকার (true = সবার জন্য চালু, false = সবার জন্য বন্ধ)
+; ==============================================================================
+IsRemoteEnabled() {
+    global STATUS_URL, STATUS_CACHE_TTL_MS, lastStatusCheckTick, lastStatusAllowed
+
+    now := A_TickCount
+    if (lastStatusCheckTick != 0 && (now - lastStatusCheckTick) < STATUS_CACHE_TTL_MS)
+        return lastStatusAllowed
+
+    allowed := false
+    try {
+        whr := ComObject("WinHttp.WinHttpRequest.5.1")
+        whr.SetTimeouts(3000, 3000, 3000, 3000)
+        whr.Open("GET", STATUS_URL . "?t=" . now, false)
+        whr.SetRequestHeader("Cache-Control", "no-cache")
+        whr.Send()
+
+        if (whr.Status = 200) {
+            body := whr.ResponseText
+            allowed := RegExMatch(body, 'i)"enabled"\s*:\s*true') ? true : false
+        }
+    } catch {
+        allowed := false
+    }
+
+    lastStatusCheckTick := now
+    lastStatusAllowed := allowed
+    return allowed
+}
+
+EnsureServiceActive() {
+    if !IsRemoteEnabled() {
+        PlayResetSound()
+        MsgBox "এই টুলটি বর্তমানে অ্যাডমিন কর্তৃক বন্ধ (OFF) করা আছে।", "Nadia District FormFill", "Icon!"
+        return false
+    }
+    return true
+}
 
 ; ==============================================================================
 ; Home: IHB বাদে (MASON / ENGINEER / CONTRACTOR / RETAILER / DEALER) স্মার্ট ফিল
@@ -11,6 +55,9 @@ Home::
 {
     global isBusy
     if (isBusy)
+        return
+
+    if !EnsureServiceActive()
         return
 
     rawText := A_Clipboard
@@ -92,6 +139,9 @@ Numpad8::
 {
     global isBusy
     if (isBusy)
+        return
+
+    if !EnsureServiceActive()
         return
 
     rawText := A_Clipboard
@@ -210,8 +260,9 @@ Numpad8::
 ; ==============================================================================
 F9::
 {
-    global isBusy
+    global isBusy, lastStatusCheckTick
     isBusy := false
+    lastStatusCheckTick := 0 ; রিসেটের সময় স্ট্যাটাস ক্যাশও ক্লিয়ার হবে
     A_Clipboard := ""
     PlayResetSound()
     Sleep 150
